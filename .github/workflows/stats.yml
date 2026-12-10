@@ -1,32 +1,40 @@
-name: Generate GitHub Stats
+name: Update Code Weather Station
 
 on:
   schedule:
-    - cron: '0 0 * * *'
+    # Run daily at 00:05 UTC (08:05 UTC+8)
+    - cron: '5 0 * * *'
   workflow_dispatch:
   push:
     branches: [master, main]
+    paths:
+      - 'scripts/generate_station.py'
+      - '.github/workflows/stats.yml'
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  observe:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Download GitHub Stats SVGs
-        run: |
-          curl -sL "https://github-readme-streak-stats.herokuapp.com/?user=xunrua&theme=transparent&stroke=6CABDD&ring=FFCE00&fire=FFC659&currStreakNum=6CABDD&sideNums=FFCE00&currStreakLabel=6CABDD&sideLabels=6CABDD&dates=1C2C5B" > assets/streak.svg
-          curl -sL "https://github-profile-trophy.vercel.app/?username=xunrua&theme=dracula&no-frame=true&row=1&column=7&title_color=6CABDD&margin-w=10" > assets/trophy.svg
-          curl -sL "https://github-readme-activity-graph.vercel.app/graph?username=xunrua&theme=react-dark&bg_color=00000000&color=6CABDD&line=6CABDD&point=FFCE00&area=true&area_color=6CABDD30" > assets/activity.svg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Commit and Push
+      - name: Generate Light & Dark Weather Station SVGs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GH_STATS_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_USER: xunrua
+        run: python3 scripts/generate_station.py
+
+      - name: Commit and Push Telemetry SVGs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add assets/streak.svg assets/trophy.svg assets/activity.svg
-          git diff --staged --quiet || (git commit -m "chore: update github stats [skip ci]" && git push)
+          git add assets/v1 data/telemetry.json
+          git diff --staged --quiet || (git commit -m "chore: update code weather station [skip ci]" && git push)
