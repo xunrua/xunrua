@@ -189,6 +189,7 @@ FONT_SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hira
 TOOLBOX = [
     ("前端", ["TypeScript", "React", "Vue", "Three.js"]),
     ("后端", ["Go", "NestJS", "Rust"]),
+    ("数据", ["PostgreSQL", "Redis", "MongoDB"]),
     ("客户端", ["Electron", "Kotlin", "HarmonyOS"]),
     ("工程", ["Docker", "Actions", "Vite"]),
 ]
