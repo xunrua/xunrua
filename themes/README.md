@@ -14,28 +14,28 @@ This repository maintains multiple themed versions of the GitHub profile README.
 
 ### Manchester City FC
 
-- **Tag**: `theme/mancity`
+- **Tag**: `archive/mancity` (initial tag: `theme/mancity`)
 - **Primary**: Sky Blue (#6CABDD)
 - **Secondary**: Navy (#1C2C5B)
 - **Accent**: Gold (#FFCE00)
 - **Club**: Manchester City FC
 - **Location**: `themes/mancity/`
+- **Status**: Archived (final 4-3-3 formation + SVG divider edition)
 
 ## Switching Themes
 
 To switch between themes:
 
 ```bash
-# Switch to Genshin theme
-git checkout theme/genshin
-
-# Switch to Manchester City theme
-git checkout theme/mancity
-
-# Or restore from tag
+# Restore Genshin theme from tag
 git checkout theme/genshin-raiden -- .
 git add -A
 git commit -m "chore: switch to genshin theme"
+
+# Restore Manchester City theme from archived tag
+git checkout archive/mancity -- .
+git add -A
+git commit -m "chore: switch to mancity theme"
 ```
 
 ## Directory Structure
@@ -44,10 +44,10 @@ git commit -m "chore: switch to genshin theme"
 themes/
   genshin/
     README.md          # Original Genshin README
-    assets/            # Element icons, Raiden portrait, typing SVG
+    assets/            # Element icons, Raiden portrait
   mancity/
-    README.md          # Manchester City README
-    assets/            # Crest, Haaland photo, typing SVG
+    README.md          # Final Manchester City README (4-3-3 layout)
+    assets/            # Typing SVG + mancity/{crest.svg, divider.svg}
 ```
 
 The root `README.md` and `assets/` directory always reflect the currently active theme.
