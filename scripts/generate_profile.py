@@ -3,9 +3,8 @@
 xunrua profile README: "mochi garden" SVG generator
 
 Fetches GitHub contribution + language data via GraphQL and renders light and
-dark variants of two animated cards:
-  1. assets/v1/hero-{light,dark}.svg     (last 20 weeks as a crowd of bouncing mochi)
-  2. assets/v1/toolbox-{light,dark}.svg  (stack chips + language bar)
+dark variants of one animated card, assets/v1/profile-{light,dark}.svg:
+intro + mochi mascot, a 30-day commit line chart, and the toolbox.
 
 Zero external Python dependencies (stdlib only).
 """
@@ -160,19 +159,23 @@ def fetch_github_telemetry(login: str, token: str) -> dict[str, Any]:
 THEMES: dict[str, dict[str, str]] = {
     "light": {
         "bg1": "#FFF8FB", "bg2": "#F4F6FF",
-        "ink": "#2F2A4A", "ink2": "#7C7696", "muted": "#B3ADC6",
-        "seed": "#ECE4F0", "shadow": "#E9DDF0",
-        "pill": "#FFFFFF", "pill_ink": "#5D5679",
-        "spark": "#FFC2D8",
+        "ink": "#2A2545", "ink2": "#5E5778", "muted": "#8E88A6",
+        "grid": "#E6DFEE", "shadow": "#E9DDF0",
+        "pill": "#FFFFFF", "accent": "#F0609A",
+        "spark": "#FFB3CF",
     },
     "dark": {
         "bg1": "#17162B", "bg2": "#1D1A35",
-        "ink": "#F7F3FF", "ink2": "#B4ADD0", "muted": "#6E6890",
-        "seed": "#2C2849", "shadow": "#0F0E1F",
-        "pill": "#26223F", "pill_ink": "#D9D3F2",
+        "ink": "#F7F3FF", "ink2": "#CBC4E6", "muted": "#9089B2",
+        "grid": "#332E52", "shadow": "#0F0E1F",
+        "pill": "#2A2546", "accent": "#FF8DB8",
         "spark": "#FF9EC4",
     },
 }
+
+# Mid-tone colours for data marks (language bar, legend, pill dots):
+# readable on both the light and dark card.
+LANG_DOT = ["#FF8DB4", "#A894FF", "#5FBDEB", "#5DCB8E", "#F2BE45", "#C3A6F0"]
 
 # Mochi flavours by activity level (1..4). Same in both modes: they glow on dark.
 MOCHI = ["#FFF0E4", "#FFDCE8", "#FFC2D6", "#FFA6C4"]
@@ -207,37 +210,6 @@ def compute_metrics(data: dict[str, Any]) -> dict[str, Any]:
             break
 
     return {"streak": streak, "total_7d": sum(counts[-7:]), "today": counts[-1] if counts else 0}
-
-
-def last_weeks(days: list[dict[str, Any]], weeks: int) -> list[list[int | None]]:
-    """Columns of 7 (Sun..Sat) for the last `weeks` weeks; future days are None."""
-    by_date = {d["date"]: int(d["contributionCount"]) for d in days}
-    last = dt.date.fromisoformat(days[-1]["date"])
-    end_sun = last - dt.timedelta(days=(last.weekday() + 1) % 7)
-    start = end_sun - dt.timedelta(weeks=weeks - 1)
-    cols = []
-    for w in range(weeks):
-        col = []
-        for r in range(7):
-            day = start + dt.timedelta(days=w * 7 + r)
-            col.append(None if day > last else by_date.get(day.isoformat(), 0))
-        cols.append(col)
-    return cols
-
-
-def quartile_levels(values: list[int]) -> list[int]:
-    """GitHub-style levels: 0 for none, 1..4 by quartile of non-zero days."""
-    nz = sorted(v for v in values if v > 0)
-    if not nz:
-        return [0] * len(values)
-    q = [nz[int(len(nz) * f) - 1 if int(len(nz) * f) > 0 else 0] for f in (0.25, 0.5, 0.75)]
-    out = []
-    for v in values:
-        if v <= 0:
-            out.append(0)
-        else:
-            out.append(1 + sum(1 for t in q if v > t))
-    return out
 
 
 def mochi(w: float, color: str, face: str = "dot", leaf: bool = False, blink_delay: float | None = None) -> str:
@@ -308,184 +280,231 @@ BASE_CSS = """
 """
 
 
-def render_hero_svg(data: dict[str, Any], metrics: dict[str, Any], mode: str) -> str:
+def monotone_path(points: list[tuple[float, float]]) -> str:
+    """Fritsch-Carlson monotone cubic: smooth, never dips below zero between points."""
+    n = len(points)
+    if n < 2:
+        return f"M{points[0][0]:.1f} {points[0][1]:.1f}" if points else ""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    d = [(ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]) for i in range(n - 1)]
+    t = [d[0]] + [0.0 if d[i - 1] * d[i] <= 0 else (d[i - 1] + d[i]) / 2 for i in range(1, n - 1)] + [d[-1]]
+    for i in range(n - 1):
+        if d[i] == 0:
+            t[i] = t[i + 1] = 0.0
+        else:
+            a, b = t[i] / d[i], t[i + 1] / d[i]
+            if a * a + b * b > 9:
+                k = 3 / math.sqrt(a * a + b * b)
+                t[i], t[i + 1] = k * a * d[i], k * b * d[i]
+    out = [f"M{xs[0]:.1f} {ys[0]:.1f}"]
+    for i in range(n - 1):
+        h = (xs[i + 1] - xs[i]) / 3
+        out.append(
+            f"C{xs[i] + h:.1f} {ys[i] + t[i] * h:.1f} {xs[i + 1] - h:.1f} {ys[i + 1] - t[i + 1] * h:.1f} {xs[i + 1]:.1f} {ys[i + 1]:.1f}"
+        )
+    return " ".join(out)
+
+
+def text_w(text: str, size: float) -> float:
+    """Rough rendered width: CJK glyphs are ~1em, Latin ~0.56em at bold weights."""
+    return sum(size if ord(ch) > 0x2E80 else size * 0.56 for ch in text)
+
+
+def nice_ceil(v: float) -> int:
+    if v <= 4:
+        return 4
+    mag = 10 ** int(math.log10(v))
+    for m in (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
+        if m * mag >= v:
+            return int(m * mag)
+    return int(10 * mag)
+
+
+def render_card_svg(data: dict[str, Any], metrics: dict[str, Any], mode: str) -> str:
     c = THEMES[mode]
-    w, h = 840, 330
-    weeks = 16
-    cols = last_weeks(data["days"], weeks)
-    flat = [v for col in cols for v in col if v is not None]
-    lv_iter = iter(quartile_levels(flat))
-    leaf_cut = sorted(flat, reverse=True)[min(5, len(flat) - 1)] if flat else 0
-
-    gx, gy, cw, rh = 448.0, 84.0, 23.0, 25.0
-    last_ci = len(cols) - 1
-    last_r = max(r for r, v in enumerate(cols[-1]) if v is not None)
-    field = []
-    for ci, col in enumerate(cols):
-        for r, v in enumerate(col):
-            if v is None:
-                continue
-            lv = next(lv_iter)
-            x, y = gx + ci * cw, gy + r * rh
-            delay = ci * 0.09 + r * 0.035
-            if ci == last_ci and r == last_r:
-                today_xy = (x, y)
-                continue
-            if lv == 0:
-                field.append(f'<circle cx="{x:.1f}" cy="{y - 3:.1f}" r="2.4" fill="{c["seed"]}"/>')
-                continue
-            size = [11.0, 14.0, 17.0, 20.0][lv - 1]
-            # deterministic sprinkle of happy faces among the busiest days
-            top = v > leaf_cut
-            face = "happy" if top or (lv == 4 and (ci * 7 + r) % 4 == 0) else "dot"
-            blink = ((ci * 13 + r * 7) % 50) / 10.0 if face == "dot" and lv >= 2 else None
-            field.append(
-                f'<g transform="translate({x:.1f} {y:.1f})"><g class="m" style="animation-delay:{delay:.2f}s">'
-                f'{mochi(size, MOCHI[lv - 1], face=face, leaf=top, blink_delay=blink)}</g></g>'
-            )
-
-    tx, ty = today_xy
-    today_n = metrics["today"]
-    field.append(
-        f'<g transform="translate({tx:.1f} {ty:.1f})"><g class="m" style="animation-delay:{last_ci * 0.09:.2f}s">'
-        f'{mochi(19, "#FFC2D6", face="dot", blink_delay=0.4)}</g></g>'
-    )
-    field.insert(0, f'<circle class="halo" cx="{tx:.1f}" cy="{ty - 8:.1f}" r="12" fill="none" stroke="#FF8DB4" stroke-width="2"/>')
-
+    w = 840
     name = esc(data.get("login", "xunrua"))
     sub = " · ".join(p for p in [data.get("name", ""), data.get("bio", "")] if p)
     total = int(data.get("totalContributions", 0))
 
-    pills = [(f"{total:,}", "commits this year"), (f"{metrics['streak']}", "day streak")]
-    pill_svg = []
-    px = 44.0
+    # ---------------- intro (left) ----------------
+    pills = [(f"{total:,}", "今年 commits"), (f"{metrics['streak']}", "天连续")]
+    pill_svg, px = [], 44.0
     for i, (num, lab) in enumerate(pills):
-        pw_ = len(num) * 9.6 + len(lab) * 6.3 + 34
+        pw_ = 30 + text_w(num, 17) + 6 + text_w(lab, 13) + 18
         pill_svg.append(
             f'<g class="in" style="animation-delay:{0.35 + i * 0.12:.2f}s">'
-            f'<rect x="{px:.1f}" y="224" width="{pw_:.1f}" height="32" rx="16" fill="{c["pill"]}"/>'
-            f'<circle cx="{px + 16:.1f}" cy="240" r="4" fill="{MOCHI[2 + i % 2]}"/>'
-            f'<text x="{px + 27:.1f}" y="245" font-family="{FONT_ROUND}" font-size="15" font-weight="800" fill="{c["ink"]}">{num}'
-            f'<tspan dx="5" font-family="{FONT_SANS}" font-size="12" font-weight="500" fill="{c["ink2"]}">{esc(lab)}</tspan></text></g>'
+            f'<rect x="{px:.1f}" y="196" width="{pw_:.1f}" height="36" rx="18" fill="{c["pill"]}"/>'
+            f'<circle cx="{px + 18:.1f}" cy="214" r="4.5" fill="{LANG_DOT[i]}"/>'
+            f'<text x="{px + 30:.1f}" y="220" font-family="{FONT_ROUND}" font-size="17" font-weight="800" fill="{c["ink"]}">{num}'
+            f'<tspan dx="6" font-family="{FONT_SANS}" font-size="13" font-weight="600" fill="{c["ink2"]}">{esc(lab)}</tspan></text></g>'
         )
         px += pw_ + 10
 
-    sparks = "".join(
-        sparkle(x, y, s, c["spark"], d)
-        for x, y, s, d in [(300, 44, 0.7, 0), (812, 40, 0.55, 1.1), (318, 268, 0.5, 0.6), (26, 300, 0.5, 1.7), (560, 30, 0.45, 2.2)]
-    )
-
-    # Legend: small mochi of each size
-    legend = []
-    lx = gx - 8
-    ly = gy + 7 * rh + 30
-    legend.append(f'<text x="{lx:.1f}" y="{ly + 4:.1f}" font-family="{FONT_SANS}" font-size="11" fill="{c["ink2"]}">一只团子 = 一天 · 越圆越多 commit · <tspan fill="#FF8DB4">今天 +{today_n}</tspan></text>')
-    lx2 = gx + (weeks - 1) * cw - 78
-    legend.append(f'<circle cx="{lx2:.1f}" cy="{ly:.1f}" r="2.4" fill="{c["seed"]}"/>')
-    for i, s in enumerate([11.0, 14.0, 17.0, 20.0]):
-        legend.append(f'<g transform="translate({lx2 + 14 + i * 22:.1f} {ly + 6:.1f})">{mochi(s * 0.8, MOCHI[i], leaf=i == 3)}</g>')
-
-    # Mascot perched on the end of the name
     perch_x = 44 + 188 + 26
     mascot = (
-        f'<g transform="translate({perch_x} 164)"><g class="m" style="animation-delay:.2s">'
+        f'<g transform="translate({perch_x} 128)"><g class="m" style="animation-delay:.2s">'
         f'{mochi(34, "#FFD9E6", face="dot", leaf=True, blink_delay=1.0)}</g>'
         f'<g class="say"><path d="M6 -58 h42 a10 10 0 0 1 10 10 v4 a10 10 0 0 1 -10 10 h-30 l-8 7 l1 -7 h-5 a10 10 0 0 1 -10 -10 v-4 a10 10 0 0 1 10 -10z" fill="{c["pill"]}"/>'
-        f'<text x="27" y="-41" text-anchor="middle" font-family="{FONT_ROUND}" font-size="12" font-weight="800" fill="#FF8DB4">biu~</text></g></g>'
+        f'<text x="27" y="-41" text-anchor="middle" font-family="{FONT_ROUND}" font-size="13" font-weight="800" fill="{c["accent"]}">biu~</text></g></g>'
     )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{name}: the last 20 weeks of commits as a garden of mochi">
-<style>
-:root{{--sh:{c['shadow']}}}
-{BASE_CSS}
-</style>
-<defs>
-  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c['bg1']}"/><stop offset="1" stop-color="{c['bg2']}"/></linearGradient>
-  <clipPath id="card"><rect width="{w}" height="{h}" rx="28"/></clipPath>
-  <radialGradient id="glowA" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFC6DA" stop-opacity="{'.55' if mode == 'light' else '.18'}"/><stop offset="1" stop-color="#FFC6DA" stop-opacity="0"/></radialGradient>
-  <radialGradient id="glowB" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#C9D6FF" stop-opacity="{'.6' if mode == 'light' else '.2'}"/><stop offset="1" stop-color="#C9D6FF" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="{w}" height="{h}" rx="28" fill="url(#bg)"/>
-<g clip-path="url(#card)"><circle cx="120" cy="60" r="180" fill="url(#glowA)"/>
-<circle cx="760" cy="300" r="220" fill="url(#glowB)"/></g>
-{sparks}
+    # ---------------- 30-day line chart (right) ----------------
+    days = data["days"][-30:]
+    vals = [int(d["contributionCount"]) for d in days]
+    x0, x1, yt, yb = 470.0, 796.0, 70.0, 214.0
+    top = nice_ceil(max(vals) if vals else 1)
+    step = (x1 - x0) / max(1, len(vals) - 1)
+    pts = [(x0 + i * step, yb - (v / top) * (yb - yt)) for i, v in enumerate(vals)]
+    line = monotone_path(pts)
+    area = f"{line} L{x1:.1f} {yb:.1f} L{x0:.1f} {yb:.1f}Z"
 
-<text class="in" x="46" y="104" font-family="{FONT_ROUND}" font-size="15" font-weight="700" fill="{c['ink2']}">hello, i'm</text>
-<text class="in" style="animation-delay:.1s" x="44" y="164" font-family="{FONT_ROUND}" font-size="58" font-weight="800" letter-spacing="-1" textLength="188" lengthAdjust="spacingAndGlyphs" fill="{c['ink']}">{name}</text>
-{mascot}
-<text class="in" style="animation-delay:.2s" x="46" y="198" font-family="{FONT_SANS}" font-size="14" fill="{c['ink2']}">{esc(sub)}</text>
-{''.join(pill_svg)}
+    grid = []
+    for frac in (0, 0.5, 1):
+        gy = yb - frac * (yb - yt)
+        dash = "" if frac == 0 else ' stroke-dasharray="3 5"'
+        grid.append(
+            f'<line x1="{x0}" y1="{gy:.1f}" x2="{x1}" y2="{gy:.1f}" stroke="{c["grid"]}" stroke-width="1"{dash}/>'
+            f'<text x="{x0 - 10}" y="{gy + 4:.1f}" text-anchor="end" font-family="{FONT_ROUND}" font-size="11.5" font-weight="600" fill="{c["muted"]}">{int(top * frac)}</text>'
+        )
 
-{''.join(field)}
-{''.join(legend)}
-</svg>
-"""
+    def md(iso: str) -> str:
+        d = dt.date.fromisoformat(iso)
+        return f"{d.month}/{d.day}"
 
+    today = vals[-1]
+    xlabels = (
+        f'<text x="{x0}" y="{yb + 22}" font-family="{FONT_ROUND}" font-size="11.5" font-weight="600" fill="{c["muted"]}">{md(days[0]["date"])}</text>'
+        f'<text x="{(x0 + x1) / 2:.1f}" y="{yb + 22}" text-anchor="middle" font-family="{FONT_ROUND}" font-size="11.5" font-weight="600" fill="{c["muted"]}">{md(days[len(days) // 2]["date"])}</text>'
+        f'<text x="{x1}" y="{yb + 22}" text-anchor="end" font-family="{FONT_ROUND}" font-size="12" font-weight="800" fill="{c["accent"]}">今天 +{today}</text>'
+    )
 
-def render_toolkit_svg(data: dict[str, Any], mode: str) -> str:
-    c = THEMES[mode]
-    w = 840
+    pk = max(range(len(vals)), key=lambda i: vals[i])
+    pkx, pky = pts[pk]
+    peak = (
+        f'<g class="pop" style="animation-delay:1.5s"><circle cx="{pkx:.1f}" cy="{pky:.1f}" r="4.5" fill="{c["bg1"]}" stroke="{c["accent"]}" stroke-width="2.5"/>'
+        f'<text x="{pkx:.1f}" y="{pky - 12:.1f}" text-anchor="middle" font-family="{FONT_ROUND}" font-size="12.5" font-weight="800" fill="{c["accent"]}">峰值 {vals[pk]}</text></g>'
+    )
 
-    groups = []
-    max_y = 88.0
-    col_w = (w - 80) / len(TOOLBOX)
+    tx, ty = pts[-1]
+    today = vals[-1]
+    rider = (
+        f'<g class="pop" style="animation-delay:1.7s"><g transform="translate({tx:.1f} {ty + 2:.1f})"><g class="m" style="animation-delay:2s">'
+        f'{mochi(24, "#FFC2D6", face="dot", leaf=True, blink_delay=0.6)}</g></g>'
+        f'</g>'
+    )
+
+    avg = sum(vals) / max(1, len(vals))
+    chart_head = (
+        f'<text x="{x0 - 30}" y="40" font-family="{FONT_ROUND}" font-size="14" font-weight="800" fill="{c["ink"]}">近 30 天</text>'
+        f'<text x="{x1}" y="40" text-anchor="end" font-family="{FONT_ROUND}" font-size="12.5" font-weight="600" fill="{c["ink2"]}">'
+        f'共 {sum(vals):,} · 日均 {avg:.0f}</text>'
+    )
+
+    # ---------------- toolbox (bottom) ----------------
+    ty0 = 288.0
+    tool = [
+        f'<line x1="44" y1="{ty0 - 20}" x2="{w - 44}" y2="{ty0 - 20}" stroke="{c["grid"]}" stroke-width="1.2" stroke-dasharray="2 6" stroke-linecap="round"/>',
+        f'<g transform="translate(56 {ty0 + 12})">{mochi(18, "#E3DCFF", blink_delay=0.8)}</g>',
+        f'<text x="72" y="{ty0 + 12}" font-family="{FONT_ROUND}" font-size="16" font-weight="800" fill="{c["ink"]}">工具箱</text>',
+    ]
+    col_w = (w - 88) / len(TOOLBOX)
+    max_y = ty0 + 54
     for gi, (label, items) in enumerate(TOOLBOX):
-        x0 = 40 + gi * col_w
-        groups.append(f'<text x="{x0:.1f}" y="74" font-family="{FONT_ROUND}" font-size="12" font-weight="700" fill="{c["ink2"]}">{esc(label)}</text>')
-        x, y = x0, 88.0
-        for ii, item in enumerate(items):
-            iw = len(item) * 7.6 + 24
-            if x + iw > x0 + col_w - 10:
-                x, y = x0, y + 32
-            groups.append(
-                f'<g class="in" style="animation-delay:{0.1 + gi * 0.08 + ii * 0.05:.2f}s">'
-                f'<rect x="{x:.1f}" y="{y:.1f}" width="{iw:.1f}" height="24" rx="12" fill="{PASTEL[(gi + ii) % len(PASTEL)]}" fill-opacity="{1 if mode == "light" else .9}"/>'
-                f'<text x="{x + iw / 2:.1f}" y="{y + 16.2:.1f}" text-anchor="middle" font-family="{FONT_ROUND}" font-size="12" font-weight="700" fill="{FACE}">{esc(item)}</text></g>'
+        gx0 = 44 + gi * col_w
+        tool.append(f'<text x="{gx0:.1f}" y="{ty0 + 44}" font-family="{FONT_ROUND}" font-size="13" font-weight="700" fill="{c["ink2"]}">{esc(label)}</text>')
+        limit = col_w - 10
+        rows: list[list[tuple[str, float]]] = []
+        for item in sorted(items, key=lambda it: -text_w(it, 13)):
+            iw = text_w(item, 13) + 26
+            for row in rows:
+                if sum(r[1] + 7 for r in row) + iw <= limit:
+                    row.append((item, iw))
+                    break
+            else:
+                rows.append([(item, iw)])
+        placed = []
+        for ri, row in enumerate(rows):
+            x = gx0
+            for item, iw in row:
+                placed.append((item, iw, x, ty0 + 56 + ri * 34))
+                x += iw + 7
+        for ii, (item, iw, x, y) in enumerate(placed):
+            tool.append(
+                f'<g class="in" style="animation-delay:{0.2 + gi * 0.08 + ii * 0.05:.2f}s">'
+                f'<rect x="{x:.1f}" y="{y:.1f}" width="{iw:.1f}" height="27" rx="13.5" fill="{PASTEL[(gi + ii) % len(PASTEL)]}"/>'
+                f'<text x="{x + iw / 2:.1f}" y="{y + 18.3:.1f}" text-anchor="middle" font-family="{FONT_ROUND}" font-size="13" font-weight="700" fill="{FACE}">{esc(item)}</text></g>'
             )
-            x += iw + 6
             max_y = max(max_y, y)
 
-    # Language bar: soft segments with a mochi riding on the leading language
     langs = data.get("languages") or []
-    total = sum(float(l["pct"]) for l in langs) or 100.0
-    by = max_y + 48
-    h = int(by + 52)
-    bx, bw = 40.0, w - 80.0
-    segs, labels = [], []
+    ltot = sum(float(l["pct"]) for l in langs) or 100.0
+    by = max_y + 58
+    bx, bw = 44.0, w - 88.0
     x = bx
     for i, lang in enumerate(langs):
-        sw = bw * float(lang["pct"]) / total
-        segs.append(f'<rect x="{x:.1f}" y="{by}" width="{max(2.0, sw - 3):.1f}" height="8" rx="4" fill="{PASTEL[i % len(PASTEL)]}"/>')
+        sw = bw * float(lang["pct"]) / ltot
+        tool.append(f'<rect class="grow" style="animation-delay:{0.4 + i * 0.08:.2f}s" x="{x:.1f}" y="{by}" width="{max(2.0, sw - 4):.1f}" height="10" rx="5" fill="{LANG_DOT[i % len(LANG_DOT)]}"/>')
         x += sw
+    if langs:
+        first_w = bw * float(langs[0]["pct"]) / ltot
+        tool.append(f'<g transform="translate({bx + first_w * 0.5:.1f} {by + 1})"><g class="m">{mochi(18, "#FFD9E6", blink_delay=2.0)}</g></g>')
     lx = bx
     for i, lang in enumerate(langs):
-        name, pct = lang["name"], f'{float(lang["pct"]):.0f}%'
-        labels.append(
-            f'<circle cx="{lx + 4:.1f}" cy="{by + 25:.1f}" r="4" fill="{PASTEL[i % len(PASTEL)]}"/>'
-            f'<text x="{lx + 13:.1f}" y="{by + 29:.1f}" font-family="{FONT_ROUND}" font-size="11" font-weight="700" fill="{c["ink2"]}">{esc(name)}'
-            f'<tspan dx="4" font-weight="500" fill="{c["muted"]}">{pct}</tspan></text>'
+        nm, pct = lang["name"], f'{float(lang["pct"]):.0f}%'
+        tool.append(
+            f'<circle cx="{lx + 5:.1f}" cy="{by + 30:.1f}" r="5" fill="{LANG_DOT[i % len(LANG_DOT)]}"/>'
+            f'<text x="{lx + 16:.1f}" y="{by + 35:.1f}" font-family="{FONT_ROUND}" font-size="13" font-weight="700" fill="{c["ink"]}">{esc(nm)}'
+            f'<tspan dx="5" font-weight="600" fill="{c["ink2"]}">{pct}</tspan></text>'
         )
-        lx += 13 + len(name) * 6.9 + 4 + len(pct) * 6.4 + 22
-    first_w = bw * float(langs[0]["pct"]) / total if langs else 60
-    rider = (
-        f'<g transform="translate({bx + first_w * 0.55:.1f} {by + 1})"><g class="m">{mochi(18, "#FFD9E6", blink_delay=2.0)}</g></g>'
-        if langs else ""
+        lx += 16 + text_w(nm, 13) + 5 + text_w(pct, 13) + 24
+    h = int(by + 62)
+
+    sparks = "".join(
+        sparkle(x_, y_, s_, c["spark"], d_)
+        for x_, y_, s_, d_ in [(330, 40, 0.7, 0), (812, 268, 0.5, 1.1), (360, 236, 0.5, 0.6), (24, 120, 0.5, 1.7)]
     )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Toolbox and language mix">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{name}: profile, last 30 days of commits, and toolbox">
 <style>
 :root{{--sh:{c['shadow']}}}
 {BASE_CSS}
+.draw{{stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.8s .3s cubic-bezier(.4,0,.2,1) forwards}}
+@keyframes draw{{to{{stroke-dashoffset:0}}}}
+.fadein{{opacity:0;animation:fadein .8s 1.2s ease forwards}}
+@keyframes fadein{{to{{opacity:1}}}}
+.pop{{transform-box:fill-box;transform-origin:50% 100%;animation:pop .6s cubic-bezier(.2,1.5,.4,1) both}}
+@keyframes pop{{from{{opacity:0;transform:scale(.3)}}to{{opacity:1;transform:none}}}}
+.grow{{transform-box:fill-box;transform-origin:left center;animation:grow .9s cubic-bezier(.3,1.2,.5,1) both}}
+@keyframes grow{{from{{transform:scaleX(0)}}to{{transform:none}}}}
 </style>
-<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c['bg2']}"/><stop offset="1" stop-color="{c['bg1']}"/></linearGradient></defs>
+<defs>
+  <clipPath id="card"><rect width="{w}" height="{h}" rx="28"/></clipPath>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c['bg1']}"/><stop offset="1" stop-color="{c['bg2']}"/></linearGradient>
+  <linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c['accent']}" stop-opacity="{'.28' if mode == 'light' else '.32'}"/><stop offset="1" stop-color="{c['accent']}" stop-opacity="0"/></linearGradient>
+  <linearGradient id="stroke" x1="0" x2="1"><stop offset="0" stop-color="#B8A6FF"/><stop offset="1" stop-color="{c['accent']}"/></linearGradient>
+  <radialGradient id="glowA" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFC6DA" stop-opacity="{'.55' if mode == 'light' else '.16'}"/><stop offset="1" stop-color="#FFC6DA" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#C9D6FF" stop-opacity="{'.6' if mode == 'light' else '.18'}"/><stop offset="1" stop-color="#C9D6FF" stop-opacity="0"/></radialGradient>
+</defs>
 <rect width="{w}" height="{h}" rx="28" fill="url(#bg)"/>
-<g transform="translate(52 42)">{mochi(18, "#E3DCFF", blink_delay=0.8)}</g>
-<text x="68" y="43" font-family="{FONT_ROUND}" font-size="16" font-weight="800" fill="{c['ink']}">工具箱</text>
-<text x="{w - 40}" y="43" text-anchor="end" font-family="{FONT_SANS}" font-size="11" fill="{c['muted']}">{int(data.get('repoCount', 0))} repos · 语言占比按仓库等权</text>
-{''.join(groups)}
-{''.join(segs)}
+<g clip-path="url(#card)"><circle cx="110" cy="50" r="190" fill="url(#glowA)"/><circle cx="780" cy="{h - 60}" r="240" fill="url(#glowB)"/></g>
+{sparks}
+
+<text class="in" x="46" y="72" font-family="{FONT_ROUND}" font-size="16" font-weight="700" fill="{c['ink2']}">hello, i'm</text>
+<text class="in" style="animation-delay:.1s" x="44" y="128" font-family="{FONT_ROUND}" font-size="58" font-weight="800" letter-spacing="-1" textLength="188" lengthAdjust="spacingAndGlyphs" fill="{c['ink']}">{name}</text>
+{mascot}
+<text class="in" style="animation-delay:.2s" x="46" y="164" font-family="{FONT_SANS}" font-size="15" font-weight="500" fill="{c['ink2']}">{esc(sub)}</text>
+{''.join(pill_svg)}
+
+{chart_head}
+{''.join(grid)}
+<path class="fadein" d="{area}" fill="url(#area)"/>
+<path class="draw" pathLength="1" d="{line}" fill="none" stroke="url(#stroke)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+{xlabels}
+{peak}
 {rider}
-{''.join(labels)}
+
+{''.join(tool)}
 </svg>
 """
 
@@ -515,15 +534,12 @@ def main() -> int:
         stale.unlink()
 
     for mode in ("light", "dark"):
-        outputs = {
-            f"hero-{mode}.svg": render_hero_svg(data, metrics, mode),
-            f"toolbox-{mode}.svg": render_toolkit_svg(data, mode),
-        }
+        outputs = {f"profile-{mode}.svg": render_card_svg(data, metrics, mode)}
         for filename, svg in outputs.items():
             ET.fromstring(svg)
             (OUT_DIR / filename).write_text(svg, encoding="utf-8")
 
-    print(f"Generated 4 SVGs in {OUT_DIR} | streak={metrics['streak']}d today={metrics['today']}")
+    print(f"Generated 2 SVGs in {OUT_DIR} | streak={metrics['streak']}d today={metrics['today']}")
     return 0
 
 

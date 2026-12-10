@@ -7,7 +7,7 @@ This repository maintains multiple themed versions of the GitHub profile README.
 ### v1.0 · Mochi Garden (Active)
 
 - **Version**: `v1.0`
-- **Idea**: The last 16 weeks of commits as a crowd of little mochi, one per day; busier days are plumper, the top days wear a sakura leaf. They bounce in a wave and blink; today's mochi has a pulsing ring. A mascot mochi perches on the name.
+- **Idea**: One card. Intro with a mochi mascot perched on the name (blinks, says "biu~"), a 30-day commit line chart that draws itself in with a mochi riding on today's point, and a toolbox of stack chips plus a language bar (languages weighted per repo).
 - **Palette**: Sakura pinks (`#FFF0E4` → `#FFA6C4`) on soft pastel (`#FFF8FB` / `#F4F6FF`), night version on `#17162B`
 - **Animation**: Pure CSS inside the SVGs (GitHub keeps it), no JS
 - **Location**: Root `README.md` + `assets/v1/` + `scripts/generate_profile.py`
