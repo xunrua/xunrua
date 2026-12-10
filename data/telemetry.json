@@ -3,7 +3,7 @@
   "name": "promise",
   "bio": "biu biu ～",
   "repoCount": 18,
-  "totalContributions": 9390,
+  "totalContributions": 9408,
   "days": [
     {
       "date": "2025-12-07",
@@ -1847,39 +1847,39 @@
     },
     {
       "date": "2026-12-10",
-      "contributionCount": 8,
+      "contributionCount": 26,
       "weekday": 4
     }
   ],
   "languages": [
     {
-      "name": "Vue",
-      "pct": 29.5,
-      "color": "#41b883"
-    },
-    {
       "name": "TypeScript",
-      "pct": 29.2,
+      "pct": 52.0,
       "color": "#3178c6"
     },
     {
       "name": "JavaScript",
-      "pct": 18.1,
+      "pct": 22.2,
       "color": "#f1e05a"
     },
     {
       "name": "Go",
-      "pct": 12.3,
+      "pct": 9.0,
       "color": "#00ADD8"
     },
     {
       "name": "Kotlin",
-      "pct": 5.1,
+      "pct": 6.2,
       "color": "#A97BFF"
     },
     {
+      "name": "Rust",
+      "pct": 6.2,
+      "color": "#dea584"
+    },
+    {
       "name": "Other",
-      "pct": 5.8,
+      "pct": 4.4,
       "color": "#94A3B8"
     }
   ],

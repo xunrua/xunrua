@@ -1,4 +1,4 @@
-name: Update Code Weather Station
+name: Update Profile Cards
 
 on:
   schedule:
@@ -8,14 +8,14 @@ on:
   push:
     branches: [master, main]
     paths:
-      - 'scripts/generate_station.py'
+      - 'scripts/generate_profile.py'
       - '.github/workflows/stats.yml'
 
 permissions:
   contents: write
 
 jobs:
-  observe:
+  render:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,15 +26,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Generate Light & Dark Weather Station SVGs
+      - name: Generate light & dark profile SVGs
         env:
           GITHUB_TOKEN: ${{ secrets.GH_STATS_TOKEN || secrets.GITHUB_TOKEN }}
           GITHUB_USER: xunrua
-        run: python3 scripts/generate_station.py
+        run: python3 scripts/generate_profile.py
 
-      - name: Commit and Push Telemetry SVGs
+      - name: Commit and push SVGs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add assets/v1 data/telemetry.json
-          git diff --staged --quiet || (git commit -m "chore: update code weather station [skip ci]" && git push)
+          git diff --staged --quiet || (git commit -m "chore: update profile cards [skip ci]" && git push)
