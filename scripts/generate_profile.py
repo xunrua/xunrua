@@ -111,6 +111,8 @@ def fetch_github_telemetry(login: str, token: str) -> dict[str, Any]:
     lang_share: dict[str, float] = {}
     lang_colors: dict[str, str] = {}
     for repo in user["repositories"]["nodes"]:
+        if repo["name"].lower() == user["login"].lower():
+            continue  # the profile repo itself (this generator) isn't real work
         sizes = {
             e["node"]["name"]: int(e["size"])
             for e in repo["languages"]["edges"]
