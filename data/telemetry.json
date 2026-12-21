@@ -3,7 +3,7 @@
   "name": "promise",
   "bio": "biu biu ～",
   "repoCount": 13,
-  "totalContributions": 9756,
+  "totalContributions": 9870,
   "days": [
     {
       "date": "2025-12-21",
@@ -1812,23 +1812,28 @@
     },
     {
       "date": "2026-12-17",
-      "contributionCount": 14,
+      "contributionCount": 30,
       "weekday": 4
     },
     {
       "date": "2026-12-18",
-      "contributionCount": 23,
+      "contributionCount": 66,
       "weekday": 5
     },
     {
       "date": "2026-12-19",
-      "contributionCount": 50,
+      "contributionCount": 60,
       "weekday": 6
     },
     {
       "date": "2026-12-20",
-      "contributionCount": 15,
+      "contributionCount": 60,
       "weekday": 0
+    },
+    {
+      "date": "2026-12-21",
+      "contributionCount": 0,
+      "weekday": 1
     }
   ],
   "languages": [
@@ -1863,5 +1868,5 @@
       "color": "#94A3B8"
     }
   ],
-  "observedAt": "2026.12.20"
+  "observedAt": "2026.12.21"
 }
